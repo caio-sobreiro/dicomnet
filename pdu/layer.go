@@ -36,6 +36,28 @@ type Layer struct {
 	dimseHandler   DIMSEHandler
 	serverAETitle  string
 	logger         *slog.Logger
+
+	maxReceivePDULength uint32
+	transferSyntaxes    map[string]bool
+}
+
+// SetMaxReceivePDULength sets the Maximum PDU Length announced in the
+// A-ASSOCIATE-AC. Zero (the default) echoes the requestor's value.
+func (p *Layer) SetMaxReceivePDULength(length uint32) {
+	p.maxReceivePDULength = length
+}
+
+// SetTransferSyntaxes replaces the transfer syntaxes this layer accepts. The
+// first acceptable one in the requestor's proposal order is selected.
+func (p *Layer) SetTransferSyntaxes(uids []string) {
+	if len(uids) == 0 {
+		p.transferSyntaxes = nil
+		return
+	}
+	p.transferSyntaxes = make(map[string]bool, len(uids))
+	for _, uid := range uids {
+		p.transferSyntaxes[uid] = true
+	}
 }
 
 // AssociationContext holds association state
@@ -106,11 +128,14 @@ func supportsAbstractSyntax(uid string) bool {
 	return true
 }
 
-func supportsTransferSyntax(uid string) bool {
-	return supportedTransferSyntaxes[uid]
-}
+// parsePresentationContext negotiates one proposed context. An optional set of
+// transfer syntaxes overrides the default supported ones.
+func parsePresentationContext(data []byte, logger *slog.Logger, accepted ...map[string]bool) (*PresentationContext, error) {
+	transferSupport := supportedTransferSyntaxes
+	if len(accepted) > 0 && accepted[0] != nil {
+		transferSupport = accepted[0]
+	}
 
-func parsePresentationContext(data []byte, logger *slog.Logger) (*PresentationContext, error) {
 	if len(data) < 4 {
 		return nil, fmt.Errorf("presentation context too short: %d", len(data))
 	}
@@ -157,7 +182,7 @@ func parsePresentationContext(data []byte, logger *slog.Logger) (*PresentationCo
 
 	if supportsAbstractSyntax(abstractSyntax) {
 		for _, ts := range transferSyntaxes {
-			if supportsTransferSyntax(ts) {
+			if transferSupport[ts] {
 				selectedTransfer = ts
 				result = presentationResultAcceptance
 				break
@@ -360,36 +385,42 @@ func (p *Layer) handleAssociateRequest(pdu *PDU) error {
 	return nil
 }
 
-// handlePDataTF processes P-DATA-TF PDUs and forwards to DIMSE layer
+// handlePDataTF processes P-DATA-TF PDUs and forwards each PDV to the DIMSE layer
 func (p *Layer) handlePDataTF(pdu *PDU) error {
 	p.logger.Debug("Processing P-DATA-TF")
 
-	// Extract PDV from P-DATA-TF
 	if len(pdu.Data) < 6 {
 		return fmt.Errorf("P-DATA-TF too short")
 	}
 
-	// Parse PDV
-	pdvLength := binary.BigEndian.Uint32(pdu.Data[0:4])
-	if len(pdu.Data) < int(4+pdvLength) {
-		return fmt.Errorf("incomplete PDV data")
+	// A single P-DATA-TF may carry several PDVs, e.g. command and dataset.
+	for offset := 0; offset < len(pdu.Data); {
+		if len(pdu.Data)-offset < 6 {
+			return fmt.Errorf("incomplete PDV header")
+		}
+		pdvLength := int(binary.BigEndian.Uint32(pdu.Data[offset : offset+4]))
+		if pdvLength < 2 {
+			return fmt.Errorf("PDV data too short")
+		}
+		end := offset + 4 + pdvLength
+		if end > len(pdu.Data) {
+			return fmt.Errorf("incomplete PDV data")
+		}
+
+		presContextID := pdu.Data[offset+4]
+		msgCtrlHeader := pdu.Data[offset+5]
+
+		p.logger.Debug("Processing DIMSE message",
+			"presentation_context_id", presContextID,
+			"message_control_header", fmt.Sprintf("0x%02x", msgCtrlHeader))
+
+		if err := p.dimseHandler.HandleDIMSEMessage(presContextID, msgCtrlHeader, pdu.Data[offset+6:end], p); err != nil {
+			return err
+		}
+		offset = end
 	}
 
-	pdvData := pdu.Data[4 : 4+pdvLength]
-	if len(pdvData) < 2 {
-		return fmt.Errorf("PDV data too short")
-	}
-
-	presContextID := pdvData[0]
-	msgCtrlHeader := pdvData[1]
-	dimseData := pdvData[2:]
-
-	p.logger.Debug("Processing DIMSE message",
-		"presentation_context_id", presContextID,
-		"message_control_header", fmt.Sprintf("0x%02x", msgCtrlHeader))
-
-	// Forward to DIMSE layer
-	return p.dimseHandler.HandleDIMSEMessage(presContextID, msgCtrlHeader, dimseData, p)
+	return nil
 }
 
 // handleReleaseRequest processes A-RELEASE-RQ and sends A-RELEASE-RP
@@ -587,6 +618,9 @@ func (p *Layer) createAssociateAccept() []byte {
 	if p.associationCtx != nil && p.associationCtx.MaxPDULength > 0 {
 		announcedMaxPDU = p.associationCtx.MaxPDULength
 	}
+	if p.maxReceivePDULength > 0 {
+		announcedMaxPDU = p.maxReceivePDULength
+	}
 	binary.BigEndian.PutUint32(maxPDUValue, announcedMaxPDU)
 	maxPDUItem = append(maxPDUItem, maxPDUValue...)
 
@@ -693,7 +727,7 @@ func (p *Layer) parseAssociationRequest(pdu *PDU) error {
 		case 0x20: // Presentation Context
 			p.logger.Debug("Found presentation context item")
 			proposedContexts++
-			ctx, err := parsePresentationContext(itemData, p.logger)
+			ctx, err := parsePresentationContext(itemData, p.logger, p.transferSyntaxes)
 			if err != nil {
 				p.logger.Warn("Failed to parse presentation context", "error", err)
 			} else if p.associationCtx != nil {

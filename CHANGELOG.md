@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `server.WithMaxPDULength` and `server.WithTransferSyntaxes` options.
+
+### Fixed
+- The server now processes every PDV in a P-DATA-TF, not only the first.
+- Commands split across several fragments are reassembled before parsing.
+
 ## [0.4.5] - 2026-09-10
 
 ### Fixed

@@ -37,6 +37,21 @@ func WithWriteTimeout(timeout time.Duration) Option {
 	}
 }
 
+// WithMaxPDULength sets the Maximum PDU Length announced to clients, i.e. the
+// largest PDU they may send. By default the client's own value is echoed.
+func WithMaxPDULength(length uint32) Option {
+	return func(s *Server) {
+		s.MaxPDULength = length
+	}
+}
+
+// WithTransferSyntaxes replaces the transfer syntaxes the server accepts.
+func WithTransferSyntaxes(uids ...string) Option {
+	return func(s *Server) {
+		s.TransferSyntaxes = uids
+	}
+}
+
 // Server exposes a reusable DICOM listener that wires the DIMSE and PDU layers.
 type Server struct {
 	AETitle      string
@@ -44,6 +59,9 @@ type Server struct {
 	Logger       *slog.Logger
 	ReadTimeout  time.Duration // Read timeout for connections (default: 60s)
 	WriteTimeout time.Duration // Write timeout for connections (default: 60s)
+
+	MaxPDULength     uint32   // Announced Maximum PDU Length (default: echo the client's)
+	TransferSyntaxes []string // Accepted transfer syntaxes (default: the pdu package's set)
 }
 
 // New builds a Server with the provided AE title and handler.
@@ -150,6 +168,8 @@ func (s *Server) handleConnection(ctx context.Context, conn net.Conn, logger *sl
 
 	adapter := &dimseHandlerAdapter{service: dimse.NewService(s.Handler, logger)}
 	layer := pdu.NewLayer(conn, adapter, s.AETitle, logger)
+	layer.SetMaxReceivePDULength(s.MaxPDULength)
+	layer.SetTransferSyntaxes(s.TransferSyntaxes)
 
 	if err := layer.HandleConnection(); err != nil && ctx.Err() == nil {
 		logger.Warn("DIMSE connection ended",

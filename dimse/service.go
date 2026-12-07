@@ -157,8 +157,8 @@ func (d *Service) HandleDIMSEMessage(presContextID byte, msgCtrlHeader byte, dat
 		d.logger.Debug("Received command data", "size_bytes", len(data))
 		if isLastFragment {
 			// Complete command in one fragment
-			d.commandData = data
-			msg, err := parseDIMSECommand(data, d.logger)
+			d.commandData = append(d.commandData, data...)
+			msg, err := parseDIMSECommand(d.commandData, d.logger)
 			if err != nil {
 				return fmt.Errorf("failed to parse DIMSE command: %v", err)
 			}
