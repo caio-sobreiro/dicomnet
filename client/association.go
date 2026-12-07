@@ -70,15 +70,8 @@ func Connect(address string, config Config) (*Association, error) {
 		return nil, fmt.Errorf("failed to connect: %w", err)
 	}
 
-	// Set initial read/write timeouts
-	if err := conn.SetReadDeadline(time.Now().Add(config.ReadTimeout)); err != nil {
-		conn.Close()
-		return nil, fmt.Errorf("failed to set read deadline: %w", err)
-	}
-	if err := conn.SetWriteDeadline(time.Now().Add(config.WriteTimeout)); err != nil {
-		conn.Close()
-		return nil, fmt.Errorf("failed to set write deadline: %w", err)
-	}
+	// Apply the timeouts to each operation rather than to the whole association.
+	conn = &timeoutConn{Conn: conn, readTimeout: config.ReadTimeout, writeTimeout: config.WriteTimeout}
 
 	// Set logger
 	logger := config.Logger

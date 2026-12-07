@@ -205,8 +205,10 @@ func EncodeCommand(msg *types.Message) ([]byte, error) {
 		buf = AppendImplicitElement(buf, 0x0000, 0x0600, moveDestBytes)
 	}
 
-	// Priority (0000,0700) - optional
-	if msg.Priority != 0 {
+	// Priority (0000,0700) - mandatory in these requests, where 0 means medium
+	needsPriority := msg.CommandField == types.CStoreRQ || msg.CommandField == types.CFindRQ ||
+		msg.CommandField == types.CGetRQ || msg.CommandField == types.CMoveRQ
+	if needsPriority || msg.Priority != 0 {
 		priorityBytes := make([]byte, 2)
 		binary.LittleEndian.PutUint16(priorityBytes, msg.Priority)
 		buf = AppendImplicitElement(buf, 0x0000, 0x0700, priorityBytes)

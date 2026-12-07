@@ -534,7 +534,7 @@ func (d *Dataset) EncodeDataset() []byte {
 
 		// Add padding if odd length (DICOM requires even lengths)
 		if !isUndefinedLength && len(valueBytes)%2 == 1 {
-			valueBytes = append(valueBytes, 0x20) // Use space padding for text elements
+			valueBytes = append(valueBytes, paddingByte(element.VR))
 		}
 
 		// For Explicit VR, length encoding depends on VR type
@@ -617,7 +617,7 @@ func encodeImplicitVRDataset(dataset *Dataset) []byte {
 		valueBytes := encodeElementValue(element)
 		isUndefinedLength := element.Length == undefinedLength
 		if !isUndefinedLength && len(valueBytes)%2 == 1 {
-			valueBytes = append(valueBytes, 0x20)
+			valueBytes = append(valueBytes, paddingByte(element.VR))
 		}
 
 		lengthBytes := make([]byte, 4)
@@ -661,4 +661,12 @@ func encodeElementValue(element *Element) []byte {
 	default:
 		return []byte(fmt.Sprintf("%v", v))
 	}
+}
+
+// paddingByte returns the byte used to pad a value of the given VR to even length.
+func paddingByte(vr string) byte {
+	if vr == VR_UI {
+		return 0x00
+	}
+	return 0x20
 }

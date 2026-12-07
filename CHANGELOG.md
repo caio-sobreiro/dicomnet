@@ -8,11 +8,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- `client.Association.SendCMove`.
 - `server.WithMaxPDULength` and `server.WithTransferSyntaxes` options.
 
 ### Fixed
+- Client read/write timeouts now apply per operation; previously the deadline was
+  set once at connect, so any operation past 60s failed.
+- Priority is now encoded in C-STORE/C-FIND/C-GET/C-MOVE requests when it is 0
+  (medium); it is mandatory there.
 - The server now processes every PDV in a P-DATA-TF, not only the first.
 - Commands split across several fragments are reassembled before parsing.
+- UI values are padded with NUL instead of space.
 
 ## [0.4.5] - 2026-09-10
 
