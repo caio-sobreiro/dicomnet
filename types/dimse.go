@@ -19,7 +19,10 @@ const (
 const (
 	StatusSuccess = 0x0000
 	StatusPending = 0xFF00
-	StatusFailure = 0xC000
+	// StatusPendingWarning is a pending C-FIND response of an SCP that did not
+	// support one or more optional keys.
+	StatusPendingWarning = 0xFF01
+	StatusFailure        = 0xC000
 )
 
 // Message represents a parsed DIMSE command

@@ -19,6 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The server now processes every PDV in a P-DATA-TF, not only the first.
 - Commands split across several fragments are reassembled before parsing.
 - UI values are padded with NUL instead of space.
+- `SendCFind` no longer stops at the first match when the SCP answers with status
+  `0xFF01` (pending, optional keys not supported).
 
 ## [0.4.5] - 2026-09-10
 

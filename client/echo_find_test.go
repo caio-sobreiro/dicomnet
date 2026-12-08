@@ -243,3 +243,40 @@ func buildPDataPDU(contextID byte, isCommand bool, isLast bool, data []byte) []b
 }
 
 const dimsePDataTF = byte(0x04)
+
+func TestSendCFindContinuesAfterPendingWarning(t *testing.T) {
+	conn := newMockConn()
+	assoc := &Association{
+		conn:         conn,
+		maxPDULength: 16384,
+		presentationCtxs: map[byte]*PresentationContext{
+			9: {ID: 9, AbstractSyntax: types.StudyRootQueryRetrieveInformationModelFind, Accepted: true},
+		},
+		logger: slog.Default(),
+	}
+
+	match := dicom.NewDataset()
+	match.AddElement(dicom.Tag{Group: 0x0008, Element: 0x0052}, dicom.VR_CS, "STUDY")
+	response := func(status, dataSetType uint16) []byte {
+		return buildCommandDataset(&types.Message{
+			CommandField:              dimse.CFindRSP,
+			MessageIDBeingRespondedTo: 1,
+			CommandDataSetType:        dataSetType,
+			Status:                    status,
+			AffectedSOPClassUID:       types.StudyRootQueryRetrieveInformationModelFind,
+		})
+	}
+	for range 2 {
+		conn.readBuf.Write(buildPDataPDU(9, true, true, response(dimse.StatusPendingWarning, 0x0000)))
+		conn.readBuf.Write(buildPDataPDU(9, false, true, match.EncodeDataset()))
+	}
+	conn.readBuf.Write(buildPDataPDU(9, true, true, response(dimse.StatusSuccess, 0x0101)))
+
+	responses, err := assoc.SendCFind(&CFindRequest{Dataset: match})
+	if err != nil {
+		t.Fatalf("SendCFind returned error: %v", err)
+	}
+	if len(responses) != 3 || responses[2].Status != dimse.StatusSuccess {
+		t.Fatalf("expected two matches and success, got %d responses", len(responses))
+	}
+}

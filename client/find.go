@@ -101,7 +101,7 @@ func (a *Association) SendCFind(req *CFindRequest) ([]*CFindResponse, error) {
 			Dataset:   dataset,
 		})
 
-		if msg.Status != dimse.StatusPending {
+		if msg.Status != dimse.StatusPending && msg.Status != dimse.StatusPendingWarning {
 			break
 		}
 	}
